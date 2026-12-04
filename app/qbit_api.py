@@ -265,12 +265,17 @@ def _to_qbit(t: Torrent) -> dict:
     now = int(time.time())
     return {
         "hash": t.hash,
+        "infohash_v1": t.hash,
+        "infohash_v2": "",
         "name": t.name,
+        "magnet_uri": f"magnet:?xt=urn:btih:{t.hash}",
         "size": t.size,
         "total_size": t.size,
         "progress": progress,
         "dlspeed": t.dlspeed,
         "upspeed": 0,
+        "dl_limit": -1,
+        "up_limit": -1,
         "priority": 0,
         "num_seeds": 0,
         "num_complete": 0,
@@ -284,19 +289,34 @@ def _to_qbit(t: Torrent) -> dict:
         # fires. With 0 against our ratio of 0.0 the limit reads as already met.
         # This also drives CanMoveFiles, so -1 silently turned every import into
         # a copy instead of a move.
+        "ratio": 0.0,
         "ratio_limit": 0,
+        "max_ratio": -1,
         "eta": eta,
         "state": _qbit_state(t),
-        "category": t.category,
+        "category": t.category or "",
         "tags": "",
+        "tracker": "http://127.0.0.1:6969/announce",
+        "trackers_count": 1,
+        "comment": "",
+        "has_metadata": True,
+        "private": False,
+        "isPrivate": False,
         "super_seeding": False,
         "force_start": False,
+        "seq_dl": False,
+        "f_l_piece_prio": False,
         "save_path": save_path,
         "content_path": content_path,
         "download_path": save_path,
         "added_on": t.added_on or now,
         "completion_on": t.completion_on or 0,
+        "seen_complete": 0,
         "completed": completed,
+        "downloaded": completed,
+        "downloaded_session": completed,
+        "uploaded": 0,
+        "uploaded_session": 0,
         "amount_left": amount_left,
         "time_active": max(now - (t.added_on or now), 0),
         "seeding_time": 0,
@@ -304,8 +324,10 @@ def _to_qbit(t: Torrent) -> dict:
         # Explicitly unlimited. Left absent it deserializes to -2 ("use global"),
         # and a global inactive-seeding limit would then be measured against
         # last_activity, making every torrent instantly removable.
+        "max_seeding_time": -1,
         "inactive_seeding_time_limit": -1,
         "last_activity": t.last_update or now,
+        "reannounce": 0,
         "auto_tmm": False,
         "availability": 1.0 if progress >= 1 else -1.0,
     }
@@ -336,16 +358,34 @@ async def torrent_properties(hash: str) -> Response:
         "pieces_have": 0,
         "total_wasted": 0,
         "total_downloaded": q["completed"],
+        "total_downloaded_session": q["completed"],
         "total_uploaded": 0,
+        "total_uploaded_session": 0,
         "dl_speed": t.dlspeed,
+        "dl_limit": -1,
         "up_speed": 0,
+        "up_limit": -1,
         "total_size": t.size,
         "addition_date": q["added_on"],
         "completion_date": t.completion_on or -1,
         "seeding_time": 0,
+        "time_elapsed": q["time_active"],
+        "last_seen": q["last_activity"],
+        "nb_connections": 0,
+        "nb_connections_limit": 100,
+        "peers": 0,
+        "peers_total": 0,
+        "seeds": 0,
+        "seeds_total": 0,
+        "share_ratio": 0.0,
+        "reannounce": 0,
+        "comment": "",
+        "created_by": "",
+        "has_metadata": True,
+        "private": False,
+        "is_private": False,
         "eta": q["eta"],
     })
-
 
 @api.get("/api/v2/torrents/files")
 async def torrent_files(hash: str) -> Response:
@@ -367,6 +407,23 @@ async def torrent_files(hash: str) -> Response:
         })
     return JSONResponse(out)
 
+@api.get("/api/v2/torrents/trackers")
+async def torrent_trackers(hash: str) -> Response:
+    t = store.get(hash)
+    if not t:
+        return JSONResponse([], status_code=404)
+    return JSONResponse([
+        {
+            "url": "** [DHT] **",
+            "status": 2,
+            "tier": -1,
+            "num_peers": 0,
+            "num_seeds": 0,
+            "num_leeches": 0,
+            "num_downloaded": 0,
+            "msg": "",
+        },
+    ])
 
 # --------------------------------------------------------------------------- #
 # add / delete
