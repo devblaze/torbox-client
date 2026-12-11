@@ -163,7 +163,7 @@ def test_sync_maindata_full_snapshots(client, store, monkeypatch):
     assert added["rid"] == 2
     assert added["full_update"] is True
     assert set(added["torrents"]) == {torrent.hash}
-    assert added["torrents"][torrent.hash]["progress"] == 0.25
+    assert added["torrents"][torrent.hash]["progress"] == torrent.progress
     assert added["categories"] == client.get("/api/v2/torrents/categories").json()
     assert added["server_state"] == client.get("/api/v2/transfer/info").json()
     assert added["server_state"]["dl_info_speed"] == 10
@@ -172,7 +172,8 @@ def test_sync_maindata_full_snapshots(client, store, monkeypatch):
     store.upsert(torrent)
     updated = client.get(url, params={"rid": added["rid"]}).json()
     assert updated["rid"] == 3
-    assert updated["torrents"][torrent.hash]["progress"] == 0.75
+    assert updated["torrents"][torrent.hash]["progress"] == torrent.progress
+    assert updated["torrents"][torrent.hash]["progress"] > added["torrents"][torrent.hash]["progress"]
 
     store.delete(torrent.hash)
     removed = client.get(url, params={"rid": updated["rid"]}).json()
