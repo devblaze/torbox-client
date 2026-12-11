@@ -139,6 +139,50 @@ def test_unauthenticated_gets_403(client):
     assert client.get("/api/v2/torrents/info").status_code == 403
 
 
+def test_sync_maindata_full_snapshots(client, store, monkeypatch):
+    from app.config import settings
+    from app.store import STATE_DOWNLOADING, Torrent
+
+    monkeypatch.setattr(qbit_api, "store", store)
+    url = "/api/v2/sync/maindata"
+    assert client.get(url).status_code == 403
+    assert client.post("/api/v2/auth/login", data={
+        "username": settings.qbit_user, "password": settings.qbit_pass,
+    }).text == "Ok."
+
+    initial = client.get(url).json()
+    assert initial["full_update"] is True
+    assert initial["rid"] == 1
+    assert initial["torrents"] == {}
+
+    torrent = Torrent(hash="a" * 40, name="fixture", size=100, category="sonarr",
+                      state=STATE_DOWNLOADING, local_progress=0.25, dlspeed=10)
+    store.set_category("sonarr", "")
+    store.upsert(torrent)
+    added = client.get(url, params={"rid": initial["rid"]}).json()
+    assert added["rid"] == 2
+    assert added["full_update"] is True
+    assert set(added["torrents"]) == {torrent.hash}
+    assert added["torrents"][torrent.hash]["progress"] == torrent.progress
+    assert added["categories"] == client.get("/api/v2/torrents/categories").json()
+    assert added["server_state"] == client.get("/api/v2/transfer/info").json()
+    assert added["server_state"]["dl_info_speed"] == 10
+
+    torrent.local_progress = 0.75
+    store.upsert(torrent)
+    updated = client.get(url, params={"rid": added["rid"]}).json()
+    assert updated["rid"] == 3
+    assert updated["torrents"][torrent.hash]["progress"] == torrent.progress
+    assert updated["torrents"][torrent.hash]["progress"] > added["torrents"][torrent.hash]["progress"]
+
+    store.delete(torrent.hash)
+    removed = client.get(url, params={"rid": updated["rid"]}).json()
+    assert removed["full_update"] is True
+    assert removed["rid"] == 4
+    assert removed["torrents"] == {}
+    assert client.get(url, params={"rid": 2_147_483_647}).json()["rid"] == 1
+
+
 def test_login_then_authorized_then_logout(client):
     from app.config import settings
     bad = client.post("/api/v2/auth/login",

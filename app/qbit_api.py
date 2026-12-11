@@ -165,28 +165,34 @@ async def build_info() -> Response:
 # --------------------------------------------------------------------------- #
 # transfer info
 # --------------------------------------------------------------------------- #
-@api.get("/api/v2/transfer/info")
-async def transfer_info() -> Response:
-    dl = sum(t.dlspeed for t in store.all())
-    return JSONResponse({
-        "dl_info_speed": dl, "dl_info_data": 0,
+def _transfer_info(items: list[Torrent]) -> dict:
+    return {
+        "dl_info_speed": sum(t.dlspeed for t in items), "dl_info_data": 0,
         "up_info_speed": 0, "up_info_data": 0,
         "dl_rate_limit": int(runtime.get("max_download_speed") * (1 << 20)),
         "up_rate_limit": 0,
         "dht_nodes": 0, "connection_status": "connected",
-    })
+    }
+
+
+@api.get("/api/v2/transfer/info")
+async def transfer_info() -> Response:
+    return JSONResponse(_transfer_info(store.all()))
 
 
 # --------------------------------------------------------------------------- #
 # categories
 # --------------------------------------------------------------------------- #
+def _categories() -> dict:
+    return {
+        name: {"name": name, "savePath": path or os.path.join(settings.save_path_base, name)}
+        for name, path in store.categories().items()
+    }
+
+
 @api.get("/api/v2/torrents/categories")
 async def categories() -> Response:
-    cats = store.categories()
-    return JSONResponse({
-        name: {"name": name, "savePath": path or os.path.join(settings.save_path_base, name)}
-        for name, path in cats.items()
-    })
+    return JSONResponse(_categories())
 
 
 @api.post("/api/v2/torrents/createCategory")
@@ -320,6 +326,20 @@ async def torrents_info(category: str | None = None, hashes: str | None = None) 
         wanted = {h.lower() for h in hashes.split("|")}
         items = [t for t in items if t.hash in wanted]
     return JSONResponse([_to_qbit(t) for t in items])
+
+
+@api.get("/api/v2/sync/maindata")
+async def sync_maindata(rid: int = 0) -> Response:
+    # Full snapshots replace the client's cache, including any removed torrents.
+    items = store.all()
+    return JSONResponse({
+        "rid": rid % 2_147_483_647 + 1,
+        "full_update": True,
+        "torrents": {t.hash: _to_qbit(t) for t in items},
+        "categories": _categories(),
+        "tags": [],
+        "server_state": _transfer_info(items),
+    })
 
 
 @api.get("/api/v2/torrents/properties")
